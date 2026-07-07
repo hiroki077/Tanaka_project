@@ -58,7 +58,7 @@ class EmployeeTab(QWidget):
         bar = QHBoxLayout()
         bar.addWidget(QLabel("検索:"))
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("氏名/カナ/照合キー")
+        self.search_edit.setPlaceholderText("氏名/カナ/照合キー/入社年/役職/雇用/状態")
         self.search_edit.textChanged.connect(self.refresh)
         bar.addWidget(self.search_edit, 2)
 

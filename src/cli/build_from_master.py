@@ -357,12 +357,12 @@ def _setup_sheet(ws) -> None:
 
 
 def _setup_page(ws) -> None:
-    """印刷時のページレイアウトを整える（A3横、余白小さめ、用紙中央寄せ）。"""
+    """印刷時のページレイアウトを整える（A3縦・1ページ収まり、余白小さめ、用紙中央寄せ）。"""
     from openpyxl.worksheet.page import PageMargins, PrintOptions
-    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
-    ws.page_setup.paperSize = ws.PAPERSIZE_A3  # A3 横（広い体制図向け）
+    ws.page_setup.orientation = ws.ORIENTATION_PORTRAIT
+    ws.page_setup.paperSize = ws.PAPERSIZE_A3  # A3 縦（1ページに収める）
     ws.page_setup.fitToWidth = 1
-    ws.page_setup.fitToHeight = 0  # 幅優先、高さは何ページにわたっても可
+    ws.page_setup.fitToHeight = 1  # 幅・高さともに 1 ページに収める
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.page_margins = PageMargins(
         left=0.4, right=0.4, top=0.4, bottom=0.4,
@@ -372,8 +372,13 @@ def _setup_page(ws) -> None:
         horizontalCentered=True,
         verticalCentered=False,
     )
-    # 印刷範囲を全データ領域に設定
-    ws.print_area = f"A1:{get_column_letter(DATA_COL_END)}{max(ws.max_row, 100)}"
+
+
+def _finalize_print_area(ws) -> None:
+    """全ての描画が終わったあとに、実データ範囲全体を印刷対象として確定する。
+    _setup_page はシート作成直後に呼ばれ ws.max_row が確定していないため、
+    ここで最終行を反映する。"""
+    ws.print_area = f"A1:{get_column_letter(DATA_COL_END)}{max(ws.max_row, 1)}"
 
 
 def _set_block_row_heights(ws, row_start: int) -> None:
@@ -838,6 +843,10 @@ def _build_extra_persons(
     base_slot = 1
     rendered_any = False
 
+    # SA/派遣等の折返し時の縦ピッチ。show_year=False の場合、可視ブロックは
+    # PHOTO_ROWS + LABEL_ROWS - 1 = 10 行しかないので、+1 行分の隙間で「1 行あき」を作る。
+    wrap_advance = PHOTO_ROWS + LABEL_ROWS - 1 + 1  # = 11
+
     def _render_group(group: list[PersonEntry], row: int) -> tuple[int, bool]:
         shown_idx = 0
         for person in group:
@@ -845,7 +854,7 @@ def _build_extra_persons(
             if hidden:
                 continue
             if shown_idx > 0 and shown_idx % per_row == 0:
-                row += PERSON_TOTAL_H
+                row += wrap_advance
             slot = base_slot + (shown_idx % per_row)
             col_start = _slot_col(slot)
             _draw_person_block(ws, col_start, row, person, emp, photo_path, is_on_leave,
@@ -859,7 +868,7 @@ def _build_extra_persons(
         if did_render:
             rendered_any = True
             if haken:
-                row += PERSON_TOTAL_H   # 派遣は強制的に一段下
+                row += wrap_advance   # 派遣は強制的に一段下（1行あき）
 
     # 2段目: haken
     if haken:
@@ -869,7 +878,10 @@ def _build_extra_persons(
 
     if not rendered_any:
         return row_start
-    return row + PERSON_TOTAL_H + 1
+    # ブロック末尾から次セクション開始まで 1 行あき。
+    # show_year=False のブロックは PHOTO_ROWS + LABEL_ROWS - 1 行の可視領域を占め、
+    # ラベル年次行 (行高 LABEL_ROW_HEIGHT) が実質の空白行になる。
+    return row + PHOTO_ROWS + LABEL_ROWS
 
 
 def _build_sa_and_extras(
@@ -925,7 +937,9 @@ def _build_sa_and_extras(
                                show_year=False)
             slot += 1
 
-    return row + PERSON_TOTAL_H + 1
+    # 次セクションまで 1 行あき。SA/派遣行は show_year=False で可視領域が
+    # PHOTO_ROWS + LABEL_ROWS - 1 行分しかないため、ラベル年次行が実質の空白行になる。
+    return row + PHOTO_ROWS + LABEL_ROWS
 
 
 def build_workbook(
@@ -1113,6 +1127,10 @@ def build_workbook(
                 row = _build_sa_and_extras(ws, row,
                                             _jimu_label(branch.branch_name),
                                             sa_persons, sales_extras, lookup)
+
+    # 全シートの印刷範囲を実データ範囲に合わせて確定
+    for sn in wb.sheetnames:
+        _finalize_print_area(wb[sn])
 
     return wb, stats
 

@@ -20,13 +20,12 @@ DEFAULT_PHOTO_WIDTH_COLS = 4
 DEFAULT_PHOTO_HEIGHT_ROWS = 6
 DEFAULT_PHOTO_OFFSET_ROWS_UP = 8
 
-# トリミング枠の縦横比。実際の出力スロット（build_from_master の 5列×8行,
-# UNIFORM_COL_WIDTH=3.0, PHOTO_ROW_HEIGHT=13.13pt）をピクセル換算すると
-# 約 105:140 = 3:4 になるため、トリミング枠もこれに合わせて 3:4 にする。
-# 旧来 (4:6 = 2:3) のままだとトリミング後に Excel 側で横方向に引き伸ばされ
-# 写真がやや横長に見える違和感が出る。
-DEFAULT_CROP_ASPECT_W = 3
-DEFAULT_CROP_ASPECT_H = 4
+# トリミング枠の縦横比。実際の出力スロットは 5列×8行 (約 3:4) だが、
+# クライアント要望で 5:6 を既定にする。build_from_master 側では白余白パディング
+# (letterbox) でセルアスペクトに合わせ直すため、5:6 のまま貼っても
+# 写真が引き伸ばされず、左右に薄い白帯が入るだけで済む。
+DEFAULT_CROP_ASPECT_W = 5
+DEFAULT_CROP_ASPECT_H = 6
 
 PLACEHOLDER_PATTERN = r"\{\{photo:([^}]+)\}\}"
 

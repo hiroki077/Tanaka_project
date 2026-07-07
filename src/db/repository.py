@@ -4,7 +4,7 @@ from pathlib import Path
 from contextlib import contextmanager
 from typing import Iterator
 
-from sqlalchemy import create_engine, event, select, or_
+from sqlalchemy import create_engine, event, select, or_, String, cast
 from sqlalchemy.orm import sessionmaker, Session
 
 from .models import Base, Employee, MappingOverride, OutputHistory, EmploymentStatus
@@ -179,10 +179,17 @@ class EmployeeRepository:
             stmt = select(Employee)
             if keyword:
                 like = f"%{keyword}%"
+                # 従業員タブに表示している全列（氏名 〜 状態）を横断検索する。
+                # 役職 / 年次 / 雇用 / 状態 を入力しても該当者に絞り込めるようにする。
                 stmt = stmt.where(or_(
                     Employee.name.like(like),
                     Employee.name_kana.like(like),
                     Employee.match_key.like(like),
+                    Employee.join_year_text.like(like),
+                    cast(Employee.join_year, String).like(like),
+                    Employee.role.like(like),
+                    Employee.employment_type.like(like),
+                    Employee.status.like(like),
                 ))
             if status_filter:
                 stmt = stmt.where(Employee.status == status_filter)
