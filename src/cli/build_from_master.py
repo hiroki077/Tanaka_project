@@ -1021,10 +1021,10 @@ def build_workbook(
         ws.row_dimensions[1].height = TITLE_ROW_HEIGHT
         row = 3
 
-        # 上位役職（支店長 = 濃紺、支店付/兼務 等 = 中青）
+        # 上位役職（支店長/部長 = 濃紺、支店付/部付/兼務 等 = 中青）
         # 兼務 はラベルを「支店付」にリネーム、人物 display に「兼)」を付与。
-        # スロット配置: 支店長 → 支店付 の切り替わりだけギャップを入れ、
-        # 支店付 同士が連続する場合は隣接させて詰める（クライアント要望）。
+        # スロット配置: 支店長 → 支店付、部長 → 部付 の切り替わりだけギャップを入れ、
+        # 支店付/部付 同士が連続する場合は隣接させて詰める（クライアント要望）。
         if branch.top_positions:
             slotted_pairs: list[tuple[str, PersonEntry, int]] = []
             next_slot = 0
@@ -1037,14 +1037,18 @@ def build_workbook(
                 # 表示はどちらも「支店付」に統一し、隣接配置の対象にする。
                 # ただし「兼」マーカー（人物名先頭の "兼)" 表示）は本来の意味の
                 # 兼務エントリにのみ付与する。
+                # 「部付」も同様に 部長 → 部付 の切り替わりで 1 スロット空ける。
                 normalized_label = orig_label.strip()
-                is_branch_attached = normalized_label in ("兼務", "支店付")
+                is_branch_attached = normalized_label in ("兼務", "支店付", "部付")
                 if is_branch_attached:
-                    display_label = "支店付"
-                    if normalized_label == "兼務" and "兼" not in (p.marks or ""):
-                        p.marks = "兼" + (p.marks or "")
-                    # 支店長 → 支店付 の切り替わり時のみ 1 スロット飛ばす。
-                    # 支店付 → 支店付 連続時はギャップなし。
+                    if normalized_label == "部付":
+                        display_label = "部付"
+                    else:
+                        display_label = "支店付"
+                        if normalized_label == "兼務" and "兼" not in (p.marks or ""):
+                            p.marks = "兼" + (p.marks or "")
+                    # 支店長/部長 → 支店付/部付 の切り替わり時のみ 1 スロット飛ばす。
+                    # 支店付/部付 同士連続時はギャップなし。
                     if not prev_was_branch_attached:
                         next_slot = max(next_slot + 1, 2)
                 else:
@@ -1063,7 +1067,7 @@ def build_workbook(
                                height=TOP_HEADER_HEIGHT)
                 else:
                     _label_box(ws, row, col_start, col_end, lbl,
-                               size=10, bold=True,
+                               size=12, bold=True,
                                fill_color=COLOR_SUBHEADER_BG, text_color=COLOR_TEXT_WHITE,
                                height=TOP_HEADER_HEIGHT)
             row += 1
@@ -1074,9 +1078,9 @@ def build_workbook(
                 if hidden:
                     continue
                 col_start = _slot_col(slot)
-                # 支店付 のみ年次を実表示。支店長 は枠は確保するが空欄にして
-                # 縦位置を 支店付 と揃える。
-                is_branch_attached = (lbl == "支店付")
+                # 支店付/部付 のみ年次を実表示。支店長/部長 は枠は確保するが空欄にして
+                # 縦位置を 支店付/部付 と揃える。
+                is_branch_attached = lbl in ("支店付", "部付")
                 _draw_person_block(ws, col_start, row, p, emp, photo_path, is_on_leave,
                                    show_year=True,
                                    force_blank_year=not is_branch_attached)
