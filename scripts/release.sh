@@ -10,8 +10,8 @@
 # (中身のテキストは日本語でOK)
 #
 # 実行:
-#   bash scripts/release.sh
-#   bash scripts/release.sh --no-data    # exe だけ配布したい場合
+#   bash scripts/release.sh                # exe のみ (デフォルト)
+#   bash scripts/release.sh --with-data    # DB と写真も同梱したい場合
 
 set -euo pipefail
 
@@ -20,13 +20,17 @@ REPO_NAME="Tanaka_project"
 RELEASE_TAG="latest"
 ASSET_NAME="Roster.zip"
 
-INCLUDE_DATA=true
+# 既定は data を同梱しない。相手側で DB を上書きすると意図せず古い状態に
+# 巻き戻る事故を避けるため、明示指定 (--with-data) がない限り exe のみ配布。
+INCLUDE_DATA=false
 for arg in "$@"; do
   case "$arg" in
-    --no-data) INCLUDE_DATA=false ;;
+    --with-data) INCLUDE_DATA=true ;;
+    --no-data)   INCLUDE_DATA=false ;;   # 互換のため残す
     -h|--help)
-      echo "Usage: $0 [--no-data]"
-      echo "  --no-data : DBと写真を同梱せず、exe のみ配布"
+      echo "Usage: $0 [--with-data]"
+      echo "  (デフォルト): exe のみ配布 (data は含めない)"
+      echo "  --with-data : 現在のデータフォルダ (DB + 写真) を同梱する"
       exit 0
       ;;
   esac
