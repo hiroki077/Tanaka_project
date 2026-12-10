@@ -578,6 +578,28 @@ def _normalize_year_display(s: str) -> str:
     return s.replace("再", "").strip()
 
 
+def _shows_year(person: PersonEntry) -> bool:
+    """年次を掲載する対象か。派遣・契約社員のみ年次を出さない（クライアント要望）。"""
+    return person.category not in ("派遣", "契約")
+
+
+def _resolve_year_display(person: PersonEntry, emp) -> str:
+    """表示する年次文字列を決める。
+
+    優先順位: DB の入社年テキスト → マスターの年次セル → DB の入社年。
+    マスターの年次セルが「再」(再雇用) のように数字を含まない場合は、
+    年次として使えないので DB の入社年にフォールバックする。
+    """
+    if emp and emp.join_year_text:
+        return str(emp.join_year_text)
+    y4 = _to_year4(person.year)
+    if y4 and _normalize_year_display(y4) and re.search(r"\d", y4):
+        return y4
+    if emp and emp.join_year:
+        return str(emp.join_year)
+    return _normalize_year_display(y4 or "")
+
+
 def _draw_person_block(
     ws,
     col_start_1: int,
@@ -634,15 +656,7 @@ def _draw_person_block(
 
     kana = (emp.name_kana if emp else None) or ""
 
-    year_display: str = ""
-    if emp and emp.join_year_text:
-        year_display = str(emp.join_year_text)
-    else:
-        y4 = _to_year4(person.year)
-        if y4:
-            year_display = y4
-        elif emp and emp.join_year:
-            year_display = str(emp.join_year)
+    year_display = _resolve_year_display(person, emp)
 
     # カナ: 全幅中央寄せ 10pt #555555
     _label_text(ws, label_row_kana, col_start_1, photo_col_end,
@@ -811,7 +825,11 @@ def _build_extra_persons(
     haken: list[PersonEntry] | None = None,
     show_title: bool = True,
 ) -> int:
-    """SA/実務職/IA などのサイドブロックを描画。年次は非表示。
+    """SA/実務職/IA などのサイドブロックを描画。
+
+    年次は SA/実務職/IA には表示し、派遣・契約には表示しない。
+    同じ段に年次ありの人がいる場合、派遣・契約も年次行の枠だけ確保して
+    （空欄）ブロックの高さを揃える。
 
     haken が与えられた場合、persons (jimu+keiyaku) を 1 段目、haken を 2 段目に
     強制改行して配置する（jimu+keiyaku の人数が少なくても改行）。
@@ -843,45 +861,50 @@ def _build_extra_persons(
     base_slot = 1
     rendered_any = False
 
-    # SA/派遣等の折返し時の縦ピッチ。show_year=False の場合、可視ブロックは
-    # PHOTO_ROWS + LABEL_ROWS - 1 = 10 行しかないので、+1 行分の隙間で「1 行あき」を作る。
-    wrap_advance = PHOTO_ROWS + LABEL_ROWS - 1 + 1  # = 11
+    # 折返し時の縦ピッチ = 可視ブロック高 + 1 行あき。
+    # 年次あり: PHOTO_ROWS + LABEL_ROWS (= 11) 行、年次なし: 1 行少ない (= 10) 行。
+    def _block_h(with_year: bool) -> int:
+        return PHOTO_ROWS + (LABEL_ROWS if with_year else LABEL_ROWS - 1)
 
-    def _render_group(group: list[PersonEntry], row: int) -> tuple[int, bool]:
+    def _render_group(group: list[PersonEntry], row: int) -> tuple[int, bool, bool]:
+        group_year = any(_shows_year(p) for p in group)
+        advance = _block_h(group_year) + 1
         shown_idx = 0
         for person in group:
             emp, photo_path, is_on_leave, hidden = lookup_fn(person.name)
             if hidden:
                 continue
             if shown_idx > 0 and shown_idx % per_row == 0:
-                row += wrap_advance
+                row += advance
             slot = base_slot + (shown_idx % per_row)
             col_start = _slot_col(slot)
             _draw_person_block(ws, col_start, row, person, emp, photo_path, is_on_leave,
-                               show_year=False)
+                               show_year=group_year,
+                               force_blank_year=not _shows_year(person))
             shown_idx += 1
-        return row, shown_idx > 0
+        return row, shown_idx > 0, group_year
 
+    last_year = False
     # 1段目: jimu+keiyaku
     if persons:
-        row, did_render = _render_group(persons, row)
+        row, did_render, g_year = _render_group(persons, row)
         if did_render:
             rendered_any = True
+            last_year = g_year
             if haken:
-                row += wrap_advance   # 派遣は強制的に一段下（1行あき）
+                row += _block_h(g_year) + 1   # 派遣は強制的に一段下（1行あき）
 
     # 2段目: haken
     if haken:
-        row, did_render = _render_group(haken, row)
+        row, did_render, g_year = _render_group(haken, row)
         if did_render:
             rendered_any = True
+            last_year = g_year
 
     if not rendered_any:
         return row_start
     # ブロック末尾から次セクション開始まで 1 行あき。
-    # show_year=False のブロックは PHOTO_ROWS + LABEL_ROWS - 1 行の可視領域を占め、
-    # ラベル年次行 (行高 LABEL_ROW_HEIGHT) が実質の空白行になる。
-    return row + PHOTO_ROWS + LABEL_ROWS
+    return row + _block_h(last_year) + 1
 
 
 def _build_sa_and_extras(
@@ -915,6 +938,10 @@ def _build_sa_and_extras(
         ws.row_dimensions[row].height = SPACER_HEIGHT
         row += 1
 
+    # SA は年次を表示。同じ写真行に並ぶ派遣・契約は年次行の枠だけ確保して空欄にし、
+    # ブロックの高さを SA と揃える。SA がいない（派遣・契約のみ）行は従来どおり年次行なし。
+    row_year = any(_shows_year(p) for p in sa_persons + extras_persons)
+
     slot = 1
     for person in sa_persons:
         emp, photo_path, is_on_leave, hidden = lookup_fn(person.name)
@@ -922,7 +949,8 @@ def _build_sa_and_extras(
             continue
         col_start = _slot_col(slot)
         _draw_person_block(ws, col_start, row, person, emp, photo_path, is_on_leave,
-                           show_year=False)
+                           show_year=row_year,
+                           force_blank_year=not _shows_year(person))
         slot += 1
 
     if extras_persons:
@@ -934,12 +962,13 @@ def _build_sa_and_extras(
                 continue
             col_start = _slot_col(slot)
             _draw_person_block(ws, col_start, row, person, emp, photo_path, is_on_leave,
-                               show_year=False)
+                               show_year=row_year,
+                               force_blank_year=not _shows_year(person))
             slot += 1
 
-    # 次セクションまで 1 行あき。SA/派遣行は show_year=False で可視領域が
-    # PHOTO_ROWS + LABEL_ROWS - 1 行分しかないため、ラベル年次行が実質の空白行になる。
-    return row + PHOTO_ROWS + LABEL_ROWS
+    # 次セクションまで 1 行あき。
+    block_h = PHOTO_ROWS + (LABEL_ROWS if row_year else LABEL_ROWS - 1)
+    return row + block_h + 1
 
 
 def build_workbook(
@@ -1078,12 +1107,9 @@ def build_workbook(
                 if hidden:
                     continue
                 col_start = _slot_col(slot)
-                # 支店付/部付 のみ年次を実表示。支店長/部長 は枠は確保するが空欄にして
-                # 縦位置を 支店付/部付 と揃える。
-                is_branch_attached = lbl in ("支店付", "部付")
+                # 支店長/部長/支店付/部付 すべて年次を表示する。
                 _draw_person_block(ws, col_start, row, p, emp, photo_path, is_on_leave,
-                                   show_year=True,
-                                   force_blank_year=not is_branch_attached)
+                                   show_year=True)
             row += PHOTO_ROWS + LABEL_ROWS + 1
 
         # 各セクション（●営業課/●設計課）
